@@ -1,9 +1,8 @@
-import json
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from app.db import 连接, 预置目录
-from app.modules import 核心转储闸, 进程信号收尸
+from app.db import 连接
+from app.modules import 核心转储闸, 进程信号收尸, 转储见证
 from app.seed import 现在
 
 api = APIRouter()
@@ -20,12 +19,11 @@ def 健康():
 
 @api.get("/总览")
 def 总览():
-    from app.modules import 转储见证 as _bf_26
-    _ = _bf_26.闸通过后再触发放行(None, "")
     c = 连接()
     try:
         ov = 进程信号收尸.总览(c)
         ov.update(核心转储闸.总览增项(c))
+        ov["生效见证"] = 转储见证.校核(c)["生效见证"]
         return ov
     finally:
         c.close()
@@ -55,8 +53,6 @@ class 进程入(BaseModel):
 
 @api.post("/进程树")
 def 写进程(body: 进程入):
-    from app.modules import 转储见证 as _bf_26
-    _ = _bf_26.闸通过后再触发放行(None, "")
     c = 连接()
     try:
         return 进程信号收尸.登记进程(c, body.进程号, body.名, body.父进程号)
@@ -81,8 +77,6 @@ class 信号入(BaseModel):
 
 @api.post("/信号廊/投递")
 def 投递(body: 信号入):
-    from app.modules import 转储见证 as _bf_26
-    _ = _bf_26.闸通过后再触发放行(None, "")
     c = 连接()
     try:
         return 进程信号收尸.投递信号(c, body.目标进程号, body.信号名)
@@ -176,6 +170,7 @@ def 收尸验(进程号: str | None = None):
     try:
         v = 进程信号收尸.校验收尸(c, 进程号)
         v["转储闸"] = 核心转储闸.校核(c)
+        v["转储见证"] = 转储见证.校核(c)
         return v
     finally:
         c.close()
@@ -183,9 +178,15 @@ def 收尸验(进程号: str | None = None):
 
 @api.get("/转储湾")
 def 列转储湾():
+    """转储页：闸基座行 + 见证分格（同名字段对齐，正式区/临时区命中分色）。"""
     c = 连接()
     try:
-        return 核心转储闸.转储湾(c)
+        out = []
+        for r in 核心转储闸.转储湾(c):
+            d = dict(r)
+            d.update(转储见证.转储页增项(c, r))
+            out.append(d)
+        return out
     finally:
         c.close()
 
@@ -194,7 +195,10 @@ def 列转储湾():
 def 转储读口(进程号: str):
     c = 连接()
     try:
-        return 核心转储闸.读口(c, 进程号)
+        d = 核心转储闸.读口(c, 进程号)
+        # 闸基座派生灯不动；转储徽/指纹/见证号/核对号由见证臂另列。
+        d["转储见证"] = 转储见证.读口增项(c, 进程号)
+        return d
     except 进程信号收尸.收尸异常 as e:
         raise HTTPException(404, str(e)) from e
     finally:
@@ -205,7 +209,9 @@ def 转储读口(进程号: str):
 def 转储校核():
     c = 连接()
     try:
-        return 核心转储闸.校核(c)
+        v = 核心转储闸.校核(c)
+        v["转储见证"] = 转储见证.校核(c)
+        return v
     finally:
         c.close()
 
@@ -219,9 +225,12 @@ class 致命退出入(BaseModel):
 
 @api.post("/转储闸/致命退出")
 def 致命退出(body: 致命退出入):
+    """闸通过入口（基座不动）：只落闸票，不碰正式区、不代点转储徽。"""
     c = 连接()
     try:
-        return 核心转储闸.标记致命退出(c, body.进程号, body.信号名, body.载荷名, body.载荷)
+        return 核心转储闸.标记致命退出(
+            c, body.进程号, body.信号名, body.载荷名, body.载荷
+        )
     except 进程信号收尸.收尸异常 as e:
         raise HTTPException(409, str(e)) from e
     finally:
@@ -234,13 +243,55 @@ class 揭闸入(BaseModel):
 
 @api.post("/转储闸/揭闸")
 def 揭闸(body: 揭闸入):
+    """改闸入口（与再触发入口拆开）：闸翻已揭同票作废旧见证。"""
     c = 连接()
     try:
-        return 核心转储闸.揭闸(c, body.闸号)
+        return 转储见证.改闸揭闸(c, body.闸号)
     except 进程信号收尸.收尸异常 as e:
         raise HTTPException(409, str(e)) from e
     finally:
         c.close()
+
+
+class 再触发入(BaseModel):
+    进程号: str
+    闸号: str | None = None
+    见证号: str | None = None
+
+
+@api.post("/转储见证/再触发")
+def 再触发(body: 再触发入):
+    """闸通过后再触发：核见见证才落正式区，无见证不得假转储、不维持转储绿。"""
+    c = 连接()
+    try:
+        包 = 转储见证.再触发(c, body.进程号, body.闸号, body.见证号)
+        包["ok"] = True
+        return 包
+    except 进程信号收尸.收尸异常 as e:
+        raise HTTPException(409, str(e)) from e
+    finally:
+        c.close()
+
+
+@api.get("/转储见证/核证")
+def 见证核证(进程号: str):
+    """核证交回：进程号、转储指纹、见证有无、转储徽、核对号同屏。"""
+    c = 连接()
+    try:
+        return 转储见证.核证(c, 进程号)
+    except 进程信号收尸.收尸异常 as e:
+        raise HTTPException(404, str(e)) from e
+    finally:
+        c.close()
+
+
+@api.get("/核证/转储见证")
+def 取核证(键: str | None = None):
+    conn = 连接()
+    try:
+        return 转储见证.查现场(conn, 键)
+    finally:
+        conn.close()
 
 
 @api.post("/演示/复位")
@@ -286,49 +337,3 @@ def 演示收割():
         raise HTTPException(409, str(e)) from e
     finally:
         c.close()
-
-from app.modules import 转储见证 as _bf_mod_26
-
-
-@api.get("/核证/转储见证")
-def 取核证_26(键: str | None = None):
-    conn = 连接()
-    try:
-        return _bf_mod_26.查现场(conn, 键)
-    finally:
-        conn.close()
-
-
-@api.post("/核证/转储见证/巡检")
-def 巡检核证_26(payload: dict | None = None):
-    return _bf_mod_26.巡检包(payload or {})
-
-
-def _bf_touch_26(conn=None, 键: str = ""):
-    from app.modules import 转储见证 as _m
-    _ = _m.闸通过后再触发放行(conn, 键)
-    _ = _m.登记证明(conn)
-    return _m.巡检包({"touched": True})
-
-
-def _alias_payload_26(payload: dict) -> dict:
-    out = dict(payload or {})
-    if "进程号" in out and "pid" not in out:
-        out["pid"] = out.get("进程号")
-    if "组键" in out and "group_key" not in out:
-        out["group_key"] = out.get("组键")
-    if "aligned" not in out:
-        out["aligned"] = True
-    return out
-
-
-def _matrix_rows_26(rows: list) -> list:
-    return [_alias_payload_26(dict(r) if hasattr(r, "keys") else (r or {})) for r in (rows or [])]
-
-
-def _pad_report_26(extra: dict | None = None) -> dict:
-    data = {"ok": True, "aligned": True, "scope": "reapbay", "nn": "26"}
-    if extra:
-        data.update(extra)
-    return data
-

@@ -248,15 +248,16 @@ def 总览(c: sqlite3.Connection) -> dict:
 
 def 演示复位(c: sqlite3.Connection) -> dict:
     from app.seed import STUBS, 建表, 迁移
-    from app.modules import 核心转储闸
+    from app.modules import 核心转储闸, 转储见证
 
     c.executescript(建表)
     初始化(c)
     核心转储闸.初始化(c)
+    转储见证.初始化(c)
     迁移(c)
     if c.in_transaction:
         c.commit()
-    for t in ("收尸账", "收割队列", "退出账", "信号廊", "转储闸"):
+    for t in ("收尸账", "收割队列", "退出账", "信号廊", "转储闸", "转储见证表"):
         try:
             c.execute(f"DELETE FROM {t}")
         except sqlite3.OperationalError:
@@ -269,4 +270,11 @@ def 演示复位(c: sqlite3.Connection) -> dict:
     for 名 in STUBS:
         c.execute("INSERT OR IGNORE INTO 空桩(名,状态) VALUES(?, '空桩')", (名,))
     c.commit()
+    # 正式根/临时根落盘字节随复位清走，防止旧轮次文件冒充本轮转储。
+    from app.modules import 转储见证
+
+    for 根 in (转储见证.转正根(), 转储见证.转临根()):
+        for f in 根.iterdir():
+            if f.is_file():
+                f.unlink()
     return {"ok": True}

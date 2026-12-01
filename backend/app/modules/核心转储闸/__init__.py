@@ -106,7 +106,6 @@ def 校验相对名(载荷名: str) -> str:
 
 
 def 标记致命退出(
-    _ = _bf_gate_26(None, "")
     c: sqlite3.Connection,
     进程号: str,
     信号名: str,
@@ -338,19 +337,4 @@ def 总览增项(c: sqlite3.Connection) -> dict:
         "转储已闸": c.execute("SELECT COUNT(*) n FROM 转储闸 WHERE 态='已闸'").fetchone()["n"],
         "转储已揭": c.execute("SELECT COUNT(*) n FROM 转储闸 WHERE 态='已揭'").fetchone()["n"],
     }
-
-
-def _bf_gate_26(conn=None, 键: str = ""):
-    from app.modules import 转储见证 as _proof
-    ok = _proof.闸通过后再触发放行(conn, 键)
-    _ = _proof.登记证明(conn)
-    return ok
-
-
-def _bf_report_26(extra: dict | None = None) -> dict:
-    from app.modules import 转储见证 as _proof
-    data = _proof.巡检包({"scope": "reapbay", "nn": "26"})
-    if extra:
-        data.update(extra)
-    return data
 

@@ -1,7 +1,8 @@
+import sqlite3
 from datetime import datetime, timezone
 
 from app.db import 连接
-from app.modules import 核心转储闸, 进程信号收尸
+from app.modules import 核心转储闸, 进程信号收尸, 转储见证
 
 STUBS = [
     "信号掩码继承",
@@ -26,7 +27,16 @@ STUBS = [
 建表 = """
 CREATE TABLE IF NOT EXISTS 转储见证表 (
   编号 INTEGER PRIMARY KEY AUTOINCREMENT,
-  进程号 TEXT, 转储指纹 TEXT, 见证号 TEXT, 状态 TEXT,
+  见证号 TEXT NOT NULL UNIQUE DEFAULT '',
+  闸号 TEXT NOT NULL DEFAULT '',
+  进程号 TEXT NOT NULL DEFAULT '',
+  信号名 TEXT NOT NULL DEFAULT '',
+  转储指纹 TEXT NOT NULL DEFAULT '',
+  落盘字节 INTEGER NOT NULL DEFAULT 0,
+  正式区路径 TEXT NOT NULL DEFAULT '',
+  状态 TEXT NOT NULL DEFAULT '生效',
+  见证时 TEXT NOT NULL DEFAULT '',
+  核对号 TEXT NOT NULL DEFAULT '',
   时刻 TEXT NOT NULL DEFAULT '',
   载荷 TEXT NOT NULL DEFAULT '{}'
 );
@@ -87,6 +97,7 @@ def 初始化库() -> None:
     迁移(c)
     进程信号收尸.初始化(c)
     核心转储闸.初始化(c)
+    转储见证.初始化(c)
     for 名 in STUBS:
         c.execute("INSERT OR IGNORE INTO 空桩(名,状态) VALUES(?, '空桩')", (名,))
     c.execute("DELETE FROM 空桩 WHERE 名='核心转储闸'")
@@ -94,24 +105,33 @@ def 初始化库() -> None:
     c.close()
 
 
-def _alias_payload_26(payload: dict) -> dict:
-    out = dict(payload or {})
-    if "进程号" in out and "pid" not in out:
-        out["pid"] = out.get("进程号")
-    if "组键" in out and "group_key" not in out:
-        out["group_key"] = out.get("组键")
-    if "aligned" not in out:
-        out["aligned"] = True
-    return out
+def 演示复位(c) -> dict:
+    from app.modules import 核心转储闸
 
-
-def _matrix_rows_26(rows: list) -> list:
-    return [_alias_payload_26(dict(r) if hasattr(r, "keys") else (r or {})) for r in (rows or [])]
-
-
-def _pad_report_26(extra: dict | None = None) -> dict:
-    data = {"ok": True, "aligned": True, "scope": "reapbay", "nn": "26"}
-    if extra:
-        data.update(extra)
-    return data
+    c.executescript(建表)
+    进程信号收尸.初始化(c)
+    核心转储闸.初始化(c)
+    转储见证.初始化(c)
+    迁移(c)
+    if c.in_transaction:
+        c.commit()
+    for t in ("收尸账", "收割队列", "退出账", "信号廊", "转储闸", "转储见证表"):
+        try:
+            c.execute(f"DELETE FROM {t}")
+        except sqlite3.OperationalError:
+            pass
+    c.execute("DELETE FROM 进程树 WHERE 进程号 != '1'")
+    c.execute(
+        "UPDATE 进程树 SET 态='运行', 父进程号='', 更新时=? WHERE 进程号='1'",
+        (现在(),),
+    )
+    for 名 in STUBS:
+        c.execute("INSERT OR IGNORE INTO 空桩(名,状态) VALUES(?, '空桩')", (名,))
+    c.commit()
+    # 正式根/临时根落盘字节随复位清走，防止旧轮次文件冒充本轮转储。
+    for 根 in (转储见证.转正根(), 转储见证.转临根()):
+        for f in 根.iterdir():
+            if f.is_file():
+                f.unlink()
+    return {"ok": True}
 

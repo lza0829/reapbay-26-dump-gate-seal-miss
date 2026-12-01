@@ -79,6 +79,35 @@ export default function 收尸验() {
           />
         </>
       )}
+      {v?.转储见证 && (
+        <>
+          <h2 className="节题">转储见证校核（{v.转储见证.口径}）</h2>
+          <Table
+            columns={[
+              { key: "项", title: "项" },
+              { key: "值", title: "值", className: (r) => (r.项 === "valid" ? (r.值 === "true" ? "通" : "拒") : "") },
+            ]}
+            rows={[
+              { 项: "valid", 值: String(v.转储见证.valid) },
+              { 项: "见证总数", 值: String(v.转储见证.见证总数) },
+              { 项: "生效见证", 值: String(v.转储见证.生效见证) },
+              { 项: "作废见证", 值: String(v.转储见证.作废见证) },
+            ]}
+          />
+          <h2 className="节题">见证差异区（见证失效 / 邻程贴证 / 临时区冒充 / 临时区假转储 / 无主落盘）</h2>
+          <Table
+            columns={[
+              { key: "类", title: "类", className: () => "拒" },
+              { key: "进程号", title: "进程号", render: (r) => r.进程号 || "—" },
+              { key: "闸号", title: "闸号", render: (r) => r.闸号 || "—" },
+              { key: "见证号", title: "见证号", render: (r) => r.见证号 || "—" },
+              { key: "说明", title: "说明" },
+            ]}
+            rows={v.转储见证.差异}
+            empty="无差异"
+          />
+        </>
+      )}
     </div>
   );
 }
